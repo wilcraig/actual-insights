@@ -9,7 +9,7 @@
 //
 // The device token (Insights > Mobile app) is read from --token or, better,
 // the CHIPMUNK_DEVICE_TOKEN environment variable. It is never printed.
-const BUNDLE_ID = 'app.chipmunkbudget.chipmunk';
+const BUNDLE_ID = 'com.redandelm.chipmunk';
 
 function parseArgs(argv) {
   const out = {};

@@ -27,6 +27,7 @@ beforeEach(() => {
   fs.rmSync(STATE_FILE, { force: true });
   delete process.env.CHIPMUNK_ENTITLEMENT_MODE;
   delete process.env.CHIPMUNK_PLAY_PUBLIC_KEY;
+  delete process.env.CHIPMUNK_BUNDLE_IDS;
   ent.setAppleRootsForTests([chain.rootDer]);
   ent.resetAnnouncement();
   logs = [];
@@ -215,7 +216,7 @@ describe('staleness, grace and renewal', () => {
 
 describe('Google verification', () => {
   let pair;
-  const purchase = (over = {}) => JSON.stringify({ orderId: 'GPA.0000-0000-0000-00000', productId: 'chipmunk.monthly', packageName: 'app.chipmunkbudget.chipmunk', purchaseState: 0, purchaseTime: 1767225600000, autoRenewing: true, ...over });
+  const purchase = (over = {}) => JSON.stringify({ orderId: 'GPA.0000-0000-0000-00000', productId: 'chipmunk.monthly', packageName: 'com.redandelm.chipmunk', purchaseState: 0, purchaseTime: 1767225600000, autoRenewing: true, ...over });
   const sign = (text, alg = 'RSA-SHA1', key = pair.privateKey) => crypto.createSign(alg).update(text).sign(key).toString('base64');
   const google = (proof, signature) => ({ platform: 'google', proof, signature });
 
@@ -281,18 +282,18 @@ describe('modes', () => {
     ent.announceMode();
     expect(console.warn).toHaveBeenCalledTimes(1);
     expect(logs.join('\n')).toMatch(/dev/);
-    const unsigned = `${b64url({ alg: 'none' })}.${b64url({ bundleId: 'app.chipmunkbudget.chipmunk', productId: 'chipmunk.yearly', originalTransactionId: 'dev-1', expiresDate: Date.now() + DAY })}.c2ln`;
+    const unsigned = `${b64url({ alg: 'none' })}.${b64url({ bundleId: 'com.redandelm.chipmunk', productId: 'chipmunk.yearly', originalTransactionId: 'dev-1', expiresDate: Date.now() + DAY })}.c2ln`;
     expect(await ent.submitProof(apple(unsigned))).toMatchObject({ entitled: true, reason: 'verified' });
     const bad = `${b64url({ alg: 'none' })}.${b64url({ bundleId: 'x', productId: 'chipmunk.yearly', originalTransactionId: 'dev-1', expiresDate: Date.now() + DAY })}.c2ln`;
     expect((await ent.submitProof(apple(bad))).reason).toBe('unverified');
     expect((await ent.submitProof(apple('garbage'))).reason).toBe('unverified');
-    const expired = `${b64url({ alg: 'none' })}.${b64url({ bundleId: 'app.chipmunkbudget.chipmunk', productId: 'chipmunk.yearly', originalTransactionId: 'dev-1', expiresDate: Date.now() - 30 * DAY })}.c2ln`;
+    const expired = `${b64url({ alg: 'none' })}.${b64url({ bundleId: 'com.redandelm.chipmunk', productId: 'chipmunk.yearly', originalTransactionId: 'dev-1', expiresDate: Date.now() - 30 * DAY })}.c2ln`;
     expect((await ent.submitProof(apple(expired))).reason).toBe('expired');
   });
 
   test('dev accepts a Google purchase with an unchecked signature, even without a key', async () => {
     process.env.CHIPMUNK_ENTITLEMENT_MODE = 'dev';
-    const p = JSON.stringify({ productId: 'chipmunk.monthly', packageName: 'app.chipmunkbudget.chipmunk', purchaseState: 0 });
+    const p = JSON.stringify({ productId: 'chipmunk.monthly', packageName: 'com.redandelm.chipmunk', purchaseState: 0 });
     expect((await ent.submitProof({ platform: 'google', proof: p, signature: 'x' })).reason).toBe('verified');
   });
 
@@ -326,5 +327,52 @@ describe('tools/mint-dev-proof', () => {
     delete process.env.CHIPMUNK_ENTITLEMENT_MODE;
     expect((await ent.submitProof({ platform: 'apple', proof })).reason).toBe('unverified');
     expect(() => mint({ product: 'lifetime' })).toThrow();
+  });
+});
+
+describe('accepted app ids (CHIPMUNK_BUNDLE_IDS)', () => {
+  const OLD_ID = ['app', 'chipmunkbudget', 'chipmunk'].join('.');
+  let pair;
+  const sign = (text) => crypto.createSign('RSA-SHA1').update(text).sign(pair.privateKey).toString('base64');
+  const purchase = (packageName) => JSON.stringify({ orderId: 'GPA.0000-0000-0000-00001', productId: 'chipmunk.monthly', packageName, purchaseState: 0, purchaseTime: 1767225600000 });
+  const google = (packageName) => { const p = purchase(packageName); return { platform: 'google', proof: p, signature: sign(p) }; };
+
+  beforeAll(() => { pair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }); });
+  beforeEach(() => {
+    process.env.CHIPMUNK_PLAY_PUBLIC_KEY = pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+  });
+  afterEach(() => { delete process.env.CHIPMUNK_BUNDLE_IDS; });
+
+  test('the default is exactly com.redandelm.chipmunk', () => {
+    expect(ent.acceptedBundleIds()).toEqual(['com.redandelm.chipmunk']);
+    process.env.CHIPMUNK_BUNDLE_IDS = '  ';
+    expect(ent.acceptedBundleIds()).toEqual(['com.redandelm.chipmunk']);
+  });
+
+  test('Apple: default accepts the new id and rejects the old one', async () => {
+    expect((await ent.submitProof(apple(signTransaction(chain)))).reason).toBe('verified');
+    fs.rmSync(STATE_FILE, { force: true });
+    expect((await ent.submitProof(apple(signTransaction(chain, { bundleId: OLD_ID })))).reason).toBe('unverified');
+  });
+
+  test('Apple: the env override replaces the default (comma-separated)', async () => {
+    process.env.CHIPMUNK_BUNDLE_IDS = 'com.example.one, com.example.two';
+    expect((await ent.submitProof(apple(signTransaction(chain, { bundleId: 'com.example.two' })))).reason).toBe('verified');
+    fs.rmSync(STATE_FILE, { force: true });
+    expect((await ent.submitProof(apple(signTransaction(chain)))).reason).toBe('unverified');
+    expect((await ent.submitProof(apple(signTransaction(chain, { bundleId: OLD_ID })))).reason).toBe('unverified');
+  });
+
+  test('Google: default accepts the new package and rejects the old one', async () => {
+    expect((await ent.submitProof(google('com.redandelm.chipmunk'))).reason).toBe('verified');
+    fs.rmSync(STATE_FILE, { force: true });
+    expect((await ent.submitProof(google(OLD_ID))).reason).toBe('unverified');
+  });
+
+  test('Google: the env override applies to packageName', async () => {
+    process.env.CHIPMUNK_BUNDLE_IDS = 'com.example.one';
+    expect((await ent.submitProof(google('com.example.one'))).reason).toBe('verified');
+    fs.rmSync(STATE_FILE, { force: true });
+    expect((await ent.submitProof(google('com.redandelm.chipmunk'))).reason).toBe('unverified');
   });
 });

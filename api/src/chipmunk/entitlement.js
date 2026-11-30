@@ -16,8 +16,21 @@ const path = require('path');
 // CHIPMUNK_ENTITLEMENT_MODE: unset = strict. 'dev' = structurally valid Apple
 // JWS accepted without checking the certificate chain, Play signature
 // unchecked (local/Xcode testing). 'open' = always entitled (demos).
+// CHIPMUNK_BUNDLE_IDS: comma-separated accepted bundle ids / package names
+// (default com.redandelm.chipmunk).
 
-const BUNDLE_ID = 'app.chipmunkbudget.chipmunk';
+// Accepted app ids: the Apple bundle id and the Google Play package name are the
+// same string. CHIPMUNK_BUNDLE_IDS (comma-separated) overrides the default. The
+// default is exactly the shipping id; a retired or placeholder id must never be
+// added here, because anyone can register an unused id with Apple/Google and
+// issue validly signed transactions for their own app.
+const BUNDLE_ID = 'com.redandelm.chipmunk';
+function acceptedBundleIds() {
+  const raw = process.env.CHIPMUNK_BUNDLE_IDS;
+  if (typeof raw !== 'string' || !raw.trim()) return [BUNDLE_ID];
+  const ids = raw.split(',').map((x) => x.trim()).filter(Boolean);
+  return ids.length ? ids : [BUNDLE_ID];
+}
 const PRODUCT_IDS = ['chipmunk.monthly', 'chipmunk.yearly'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CHECK_IN_WINDOW_MS = 30 * DAY_MS;
@@ -150,6 +163,7 @@ const sha256Buffer = (buf) => crypto.createHash('sha256').update(buf).digest('he
 
 let rootsOverride = null;
 let verifiers = null;
+let verifiersKey = null;
 // Test hook: trust these DER roots instead of Apple's (null = back to Apple's).
 function setAppleRootsForTests(roots) {
   rootsOverride = roots;
@@ -157,15 +171,23 @@ function setAppleRootsForTests(roots) {
 }
 
 function appleVerifiers() {
+  const ids = acceptedBundleIds();
+  const key = ids.join(',');
+  if (verifiersKey !== key) {
+    verifiers = null;
+    verifiersKey = key;
+  }
   if (!verifiers) {
     const { SignedDataVerifier, Environment } = require('@apple/app-store-server-library');
     const roots = rootsOverride || loadAppleRoots();
     // enableOnlineChecks=false: no OCSP, no network at runtime. Certificate
     // dates are judged at the transaction's signed date.
-    verifiers = {
-      Production: new SignedDataVerifier(roots, false, Environment.PRODUCTION, BUNDLE_ID, UNUSED_APP_APPLE_ID),
-      Sandbox: new SignedDataVerifier(roots, false, Environment.SANDBOX, BUNDLE_ID),
-    };
+    // The library checks one bundle id per verifier, so build one per accepted id.
+    verifiers = { Production: {}, Sandbox: {} };
+    for (const id of ids) {
+      verifiers.Production[id] = new SignedDataVerifier(roots, false, Environment.PRODUCTION, id, UNUSED_APP_APPLE_ID);
+      verifiers.Sandbox[id] = new SignedDataVerifier(roots, false, Environment.SANDBOX, id);
+    }
   }
   return verifiers;
 }
@@ -197,13 +219,15 @@ async function checkApple(proof, mode) {
   } else {
     const env = claimed.environment;
     if (env !== 'Production' && env !== 'Sandbox') return { ok: false, reason: 'unverified' };
+    const verifier = appleVerifiers()[env][claimed.bundleId];
+    if (!verifier) return { ok: false, reason: 'unverified' };
     try {
-      payload = await appleVerifiers()[env].verifyAndDecodeTransaction(proof);
+      payload = await verifier.verifyAndDecodeTransaction(proof);
     } catch {
       return { ok: false, reason: 'unverified' };
     }
   }
-  if (payload.bundleId !== BUNDLE_ID || !PRODUCT_IDS.includes(payload.productId)) return { ok: false, reason: 'unverified' };
+  if (!acceptedBundleIds().includes(payload.bundleId) || !PRODUCT_IDS.includes(payload.productId)) return { ok: false, reason: 'unverified' };
   const txn = payload.originalTransactionId;
   if (typeof txn !== 'string' && typeof txn !== 'number') return { ok: false, reason: 'unverified' };
   const expiresAt = payload.expiresDate;
@@ -255,7 +279,7 @@ function checkGoogle(proof, signature, mode) {
     return { ok: false, reason: 'unverified' };
   }
   if (!purchase || typeof purchase !== 'object' || Array.isArray(purchase)) return { ok: false, reason: 'unverified' };
-  if (purchase.packageName !== BUNDLE_ID || !PRODUCT_IDS.includes(purchase.productId) || purchase.purchaseState !== 0) {
+  if (!acceptedBundleIds().includes(purchase.packageName) || !PRODUCT_IDS.includes(purchase.productId) || purchase.purchaseState !== 0) {
     return { ok: false, reason: 'unverified' };
   }
   const id = purchase.orderId || purchase.purchaseToken || `${purchase.productId}:${purchase.purchaseTime ?? ''}`;
@@ -302,6 +326,7 @@ module.exports = {
   setAppleRootsForTests,
   loadAppleRoots,
   BUNDLE_ID,
+  acceptedBundleIds,
   PRODUCT_IDS,
   CHECK_IN_WINDOW_MS,
   GRACE_MS,

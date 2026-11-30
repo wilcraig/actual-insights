@@ -938,7 +938,7 @@
   },
   "entitlementRequestGoogle": {
     "platform": "google",
-    "proof": "{\"productId\":\"chipmunk.monthly\",\"packageName\":\"app.chipmunkbudget.chipmunk\",\"purchaseState\":0,\"purchaseTime\":1767225600000,\"autoRenewing\":true}",
+    "proof": "{\"productId\":\"chipmunk.monthly\",\"packageName\":\"com.redandelm.chipmunk\",\"purchaseState\":0,\"purchaseTime\":1767225600000,\"autoRenewing\":true}",
     "signature": "c2lnbmF0dXJlLWJ5LXBsYXk="
   },
   "entitlementResponse": {

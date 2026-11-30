@@ -140,10 +140,10 @@ enough); POST counts against the write rate limit (20/min), GET against the read
 - **Apple**: the StoreKit 2 signed transaction. Verified offline with `@apple/app-store-server-library` against Apple's
   roots vendored in `api/src/chipmunk/apple-roots/` (Apple Root CA - G3, G2 and the older Apple Root CA, DER; SHA-256 pinned
   in code and checked on load; online OCSP checks are off, so verification needs no network). Bundle id
-  `app.chipmunkbudget.chipmunk`, product `chipmunk.monthly` or `chipmunk.yearly`, environment Production or Sandbox.
+  `com.redandelm.chipmunk` (see `CHIPMUNK_BUNDLE_IDS` below), product `chipmunk.monthly` or `chipmunk.yearly`, environment Production or Sandbox.
   Expiry comes from the transaction.
 - **Google**: the Play purchase JSON plus its signature, checked (RSA-SHA1, or SHA256) against `CHIPMUNK_PLAY_PUBLIC_KEY`
-  (the base64 licensing public key from the Play Console). Package, product and `purchaseState 0` are required. Until the
+  (the base64 licensing public key from the Play Console). Package name (same id as the bundle id), product and `purchaseState 0` are required. Until the
   key is set, Google proofs answer `reason: not_configured`. Play JSON has no expiry, so only the check-in window applies.
 - **Validity**: entitled iff the last accepted proof is at most 30 days + 7 days grace old and, for Apple, the transaction's
   own expiry + 7 days has not passed. A newer proof extends it; an older renewal period never rewinds a later one.
@@ -153,6 +153,14 @@ enough); POST counts against the write rate limit (20/min), GET against the read
   chain, bundle or product), `not_configured`, `none` (GET only, nothing ever sent). Bad bodies are 400.
 - **Web**: the General tab toggle shows who verified it and until when, or how to unlock it, and a "Test mode" note when the
   server is not strict.
+
+### Accepted app ids: `CHIPMUNK_BUNDLE_IDS`
+
+Comma-separated list of ids accepted as the Apple `bundleId` and the Google `packageName` (the same list is used for
+both). Unset or empty = exactly `com.redandelm.chipmunk`. Do not add an unregistered or retired id (such as the earlier
+placeholder `app.chipmunkbudget.chipmunk`, which never shipped): anyone can register an unused id and issue validly
+signed transactions for their own app. Use the override only for a deliberate extra id (e.g. a separate test app).
+Note: `CHIPMUNK_PLAY_PUBLIC_KEY` is the Play licensing key of the app with that package name.
 
 ### Server mode: `CHIPMUNK_ENTITLEMENT_MODE`
 

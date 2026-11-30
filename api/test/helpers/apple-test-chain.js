@@ -42,7 +42,7 @@ function signTransaction(chain, payload = {}, { alg = 'ES256' } = {}) {
   const body = {
     transactionId: '2000000000000001',
     originalTransactionId: '2000000000000000',
-    bundleId: 'app.chipmunkbudget.chipmunk',
+    bundleId: 'com.redandelm.chipmunk',
     productId: 'chipmunk.monthly',
     purchaseDate: signedDate - 1000,
     originalPurchaseDate: signedDate - 1000,

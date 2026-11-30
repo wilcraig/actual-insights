@@ -183,7 +183,7 @@ describe('POST/GET /entitlement', () => {
   test('dev mode accepts an Xcode-style unsigned proof; open mode is entitled', async () => {
     const { token } = await newToken();
     const { b64url } = require('../helpers/apple-test-chain');
-    const unsigned = `${b64url({ alg: 'ES256' })}.${b64url({ bundleId: 'app.chipmunkbudget.chipmunk', productId: 'chipmunk.monthly', originalTransactionId: '1', expiresDate: Date.now() + 86400000 })}.c2ln`;
+    const unsigned = `${b64url({ alg: 'ES256' })}.${b64url({ bundleId: 'com.redandelm.chipmunk', productId: 'chipmunk.monthly', originalTransactionId: '1', expiresDate: Date.now() + 86400000 })}.c2ln`;
     process.env.CHIPMUNK_ENTITLEMENT_MODE = 'dev';
     await withServer(async (base) => {
       expect(await (await call(base, token, 'POST', '/entitlement', { platform: 'apple', proof: unsigned })).json()).toMatchObject({ entitled: true, reason: 'verified' });
